@@ -16,10 +16,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Install bats
+      - name: Install bats and shellcheck
         run: |
           sudo apt-get update
-          sudo apt-get install -y jq bats
+          sudo apt-get install -y jq bats shellcheck
+
+      - name: Run ShellCheck on new triage scripts
+        run: shellcheck -x -P SCRIPTDIR triage/triage.sh triage/lib/*.sh
 
       - name: Install bats helpers
         run: ./tests/setup.sh
