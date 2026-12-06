@@ -57,15 +57,16 @@ render_triage_markdown() {
     + (if ((.results // []) | length) == 0 then
         "_No failed flows found._\n"
       else
-        "| Flow | Category | Confidence | One-Line Cause | Suggested Action |\n"
-        + "| --- | --- | --- | --- | --- |\n"
+        "| Flow | Category | Confidence | One-Line Cause | Suggested Action | History |\n"
+        + "| --- | --- | --- | --- | --- | --- |\n"
         + (
           [ (.results // [])[] |
             "| " + ((.flow_name // .flow_key // "unknown") | esc)
             + " | `" + ((.triage.category // "UNKNOWN") | esc) + "`"
             + " | " + ((.triage.confidence // 0) | tostring)
             + " | " + ((.triage.probable_cause // "") | esc)
-            + " | " + ((.triage.suggested_action // "") | esc) + " |"
+            + " | " + ((.triage.suggested_action // "") | esc)
+            + " | `" + ((.history.classification // "NONE") | esc) + "` |"
           ] | join("\n")
         ) + "\n\n"
         + "<details>\n<summary>Repro steps (" + ((.results | length) | tostring) + " failed flow(s))</summary>\n\n"

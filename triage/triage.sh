@@ -6,6 +6,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib/normalize.sh"
 # shellcheck source=lib/redact.sh
 source "$SCRIPT_DIR/lib/redact.sh"
+# shellcheck source=lib/history.sh
+source "$SCRIPT_DIR/lib/history.sh"
 # shellcheck source=lib/llm.sh
 source "$SCRIPT_DIR/lib/llm.sh"
 # shellcheck source=lib/prompt.sh
@@ -113,12 +115,34 @@ if ! jq empty "$RESULTS_PATH" 2>/dev/null; then
   exit 1
 fi
 
+EXISTING_HISTORY="[]"
+if [ -n "${HISTORY_PATH:-}" ]; then
+  if [ -f "$HISTORY_PATH" ]; then
+    if ! jq -e 'type == "array"' "$HISTORY_PATH" >/dev/null 2>&1; then
+      echo "❌ ERROR: 'history-path' is not valid JSON: '$HISTORY_PATH'"
+      exit 1
+    fi
+    EXISTING_HISTORY=$(cat "$HISTORY_PATH")
+  else
+    echo "::notice::No history file at '$HISTORY_PATH' yet; initializing history."
+  fi
+fi
+
 if ! BAD_PATTERN=$(redact_validate_patterns "${REDACT_PATTERNS:-}"); then
   echo "❌ ERROR: 'redact-patterns' contains an invalid regular expression."
   echo "   Provided: '$BAD_PATTERN'"
   exit 1
 fi
 EXTRA_PATTERNS_JSON=$(redact_patterns_to_json "${REDACT_PATTERNS:-}")
+
+# Update rolling 20-run history (including all-pass runs so recoveries are recorded).
+UPDATED_HISTORY=""
+if [ -n "${HISTORY_PATH:-}" ]; then
+  CURRENT_ENTRY=$(history_build_run_entry "${BATCH_ID:-unknown}" "${GITHUB_SHA:-unknown}" "${GITHUB_REF_NAME:-unknown}" < "$RESULTS_PATH")
+  UPDATED_HISTORY=$(printf '%s' "$EXISTING_HISTORY" | history_append_run "$CURRENT_ENTRY")
+  mkdir -p "$(dirname "$HISTORY_PATH")"
+  printf '%s\n' "$UPDATED_HISTORY" > "$HISTORY_PATH"
+fi
 
 # Publish outputs: verdict, triage-json-path, app-bug-count
 set_outputs() {
@@ -146,16 +170,24 @@ echo "📋 Triaging $FAILED_COUNT failed flow(s)..."
 RESULTS_ARRAY="[]"
 while IFS= read -r flow_json; do
   [ -n "$flow_json" ] || continue
-  triage_item=$(triage_one_flow "$flow_json")
+  flow_key=$(jq -r '.flow_key // ""' <<< "$flow_json")
+  flow_history=""
+  if [ -n "$UPDATED_HISTORY" ] && [ -n "$flow_key" ]; then
+    flow_history=$(printf '%s' "$UPDATED_HISTORY" | history_compute_stats "$flow_key")
+  fi
+
+  triage_item=$(triage_one_flow "$flow_json" "$flow_history")
 
   RESULTS_ARRAY=$(jq -c \
     --argjson arr "$RESULTS_ARRAY" \
     --argjson flow "$flow_json" \
     --argjson triage "$triage_item" \
+    --argjson hist "${flow_history:-null}" \
     '$arr + [{
       flow_key: $flow.flow_key,
       flow_name: $flow.flow_name,
       status: $flow.status,
+      history: $hist,
       triage: $triage
     }]' <<< "null")
 done < <(printf '%s' "$REDACTED_FLOWS" | jq -c '.[]')

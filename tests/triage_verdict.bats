@@ -14,9 +14,12 @@ setup() {
     export LLM_MODEL="test-model"
     export LLM_PROVIDER="anthropic"
     export ANTHROPIC_API_URL="http://llm-mock.local"
+    export MODE="summary"
     export FAIL_ON="none"
+    export HISTORY_PATH=""
     export MAX_FLOWS="10"
     export REDACT_PATTERNS=""
+    export GITHUB_TOKEN=""
     export RUNNER_TEMP="$BATS_TEST_TMPDIR"
     export GITHUB_OUTPUT="$BATS_TEST_TMPDIR/outputs"
     export GITHUB_STEP_SUMMARY="$BATS_TEST_TMPDIR/summary.md"
@@ -55,18 +58,22 @@ _mock_llm_category() {
     [ "$(printf '[{"history":null,"triage":{"category":"UNKNOWN","confidence":0.8}}]' | compute_run_verdict)" = "NEEDS_ATTENTION" ]
 
     # Low-confidence APP_BUG or UNKNOWN (< 0.5, including fallback 0) -> REVIEW
-    [ "$(printf '[{"triage":{"category":"APP_BUG","confidence":0.49}}]' | compute_run_verdict)" = "REVIEW" ]
-    [ "$(printf '[{"triage":{"category":"UNKNOWN","confidence":0}}]' | compute_run_verdict)" = "REVIEW" ]
-    [ "$(printf '[{"triage":{"category":"UNKNOWN","confidence":0.49}}]' | compute_run_verdict)" = "REVIEW" ]
+    [ "$(printf '[{"history":null,"triage":{"category":"APP_BUG","confidence":0.49}}]' | compute_run_verdict)" = "REVIEW" ]
+    [ "$(printf '[{"history":null,"triage":{"category":"UNKNOWN","confidence":0}}]' | compute_run_verdict)" = "REVIEW" ]
+    [ "$(printf '[{"history":null,"triage":{"category":"UNKNOWN","confidence":0.49}}]' | compute_run_verdict)" = "REVIEW" ]
+
+    # Any CONSISTENTLY_FAILING flow -> NEEDS_ATTENTION (overrides high-confidence INFRA/TEST_DRIFT)
+    [ "$(printf '[{"history":{"classification":"CONSISTENTLY_FAILING"},"triage":{"category":"INFRA","confidence":0.95}}]' | compute_run_verdict)" = "NEEDS_ATTENTION" ]
+    [ "$(printf '[{"history":{"classification":"CONSISTENTLY_FAILING"},"triage":{"category":"TEST_DRIFT","confidence":0.9}}]' | compute_run_verdict)" = "NEEDS_ATTENTION" ]
 
     # Every failure FLAKY or INFRA with confidence >= 0.7 -> LIKELY_NOISE
-    [ "$(printf '[{"triage":{"category":"FLAKY","confidence":0.7}}]' | compute_run_verdict)" = "LIKELY_NOISE" ]
-    [ "$(printf '[{"triage":{"category":"INFRA","confidence":0.85}}]' | compute_run_verdict)" = "LIKELY_NOISE" ]
-    [ "$(printf '[{"triage":{"category":"FLAKY","confidence":0.8}},{"triage":{"category":"INFRA","confidence":0.75}}]' | compute_run_verdict)" = "LIKELY_NOISE" ]
+    [ "$(printf '[{"history":{"classification":"FLAKY"},"triage":{"category":"FLAKY","confidence":0.7}}]' | compute_run_verdict)" = "LIKELY_NOISE" ]
+    [ "$(printf '[{"history":null,"triage":{"category":"INFRA","confidence":0.85}}]' | compute_run_verdict)" = "LIKELY_NOISE" ]
+    [ "$(printf '[{"history":{"classification":"FLAKY"},"triage":{"category":"FLAKY","confidence":0.8}},{"history":null,"triage":{"category":"INFRA","confidence":0.75}}]' | compute_run_verdict)" = "LIKELY_NOISE" ]
 
     # FLAKY or INFRA with confidence < 0.7 -> REVIEW
-    [ "$(printf '[{"triage":{"category":"FLAKY","confidence":0.69}}]' | compute_run_verdict)" = "REVIEW" ]
-    [ "$(printf '[{"triage":{"category":"INFRA","confidence":0.6}}]' | compute_run_verdict)" = "REVIEW" ]
+    [ "$(printf '[{"history":{"classification":"FLAKY"},"triage":{"category":"FLAKY","confidence":0.69}}]' | compute_run_verdict)" = "REVIEW" ]
+    [ "$(printf '[{"history":null,"triage":{"category":"INFRA","confidence":0.6}}]' | compute_run_verdict)" = "REVIEW" ]
 
     # Mixed INFRA + TEST_DRIFT, or TEST_DRIFT / AGENT_NAV_ERROR alone -> REVIEW
     [ "$(printf '[{"history":null,"triage":{"category":"INFRA","confidence":0.9}},{"history":null,"triage":{"category":"TEST_DRIFT","confidence":0.9}}]' | compute_run_verdict)" = "REVIEW" ]
@@ -144,7 +151,7 @@ _mock_llm_category() {
     done
     [ "$(jq -r '.results[0].triage.category' "$BATS_TEST_TMPDIR/autosana-triage.json")" = "UNKNOWN" ]
     [ "$(jq -r '.results[0].triage.confidence' "$BATS_TEST_TMPDIR/autosana-triage.json")" = "0" ]
-    grep -q "## Autosana Triage Report" "$GITHUB_STEP_SUMMARY"
+    grep -q "<!-- autosana-triage -->" "$GITHUB_STEP_SUMMARY"
 }
 
 @test "LLM curl timeout (exit 28) degrades in CI for both providers and aborts under TRIAGE_STRICT_LLM=1" {

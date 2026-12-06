@@ -52,7 +52,8 @@ setup() {
     md=$(printf '%s' "$doc" | render_triage_markdown)
     [[ "$md" == *"<!-- autosana-triage -->"* ]]
     [[ "$md" == *"**Run verdict:** \`NEEDS_ATTENTION\` · **App bugs:** 1"* ]]
-    [[ "$md" == *"| Flow | Category | Confidence | One-Line Cause | Suggested Action |"* ]]
+    [[ "$md" == *"| Flow | Category | Confidence | One-Line Cause | Suggested Action | History |"* ]]
+    [[ "$md" == *"`CONSISTENTLY_FAILING`"* ]]
     [[ "$md" == *"<details>"* ]]
     [[ "$md" == *"<summary>Repro steps (1 failed flow(s))</summary>"* ]]
 

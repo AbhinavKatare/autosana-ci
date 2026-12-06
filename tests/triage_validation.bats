@@ -12,6 +12,7 @@ setup() {
     export LLM_PROVIDER="anthropic"
     export MODE="summary"
     export FAIL_ON="none"
+    export HISTORY_PATH=""
     export MAX_FLOWS="10"
     export REDACT_PATTERNS=""
     export GITHUB_TOKEN=""
@@ -168,6 +169,21 @@ setup() {
     run bash "$TRIAGE"
     assert_failure 1
     assert_output --partial "'results-path' is not valid JSON"
+}
+
+@test "history-path with invalid JSON is rejected" {
+    printf 'nope' > "$BATS_TEST_TMPDIR/history.json"
+    export HISTORY_PATH="$BATS_TEST_TMPDIR/history.json"
+    run bash "$TRIAGE"
+    assert_failure 1
+    assert_output --partial "'history-path' is not valid JSON"
+}
+
+@test "a missing history-path file is only a notice" {
+    export HISTORY_PATH="$BATS_TEST_TMPDIR/none.json"
+    run bash "$TRIAGE"
+    assert_success
+    assert_output --partial "::notice::No history file"
 }
 
 @test "an invalid redact pattern is rejected and shown" {

@@ -23,7 +23,7 @@ _wrap_assistant_text() {
 @test "PROMPT_VERSION is set and system prompt defines all categories and untrusted delimiters" {
     [ -n "$PROMPT_VERSION" ]
     sys=$(build_system_prompt)
-    for token in APP_BUG TEST_DRIFT FLAKY INFRA AGENT_NAV_ERROR UNKNOWN "<UNTRUSTED_TEST_OUTPUT>"; do
+    for token in APP_BUG TEST_DRIFT FLAKY INFRA AGENT_NAV_ERROR UNKNOWN "<UNTRUSTED_TEST_OUTPUT>" "<TRUSTED_HISTORY_EVIDENCE>"; do
         [[ "$sys" == *"$token"* ]]
     done
 }
@@ -33,7 +33,7 @@ _wrap_assistant_text() {
     export MOCK_CURL_BODY_LLM_MESSAGES
     MOCK_CURL_BODY_LLM_MESSAGES=$(_wrap_assistant_text '{"category":"TEST_DRIFT","confidence":0.85,"summary":"Sign In button renamed","probable_cause":"Button label changed to Log in","suggested_action":"Update flow step wording","repro_steps":["Open app","Look for Sign in"]}')
 
-    result=$(triage_one_flow "$flow")
+    result=$(triage_one_flow "$flow" "")
     [ "$(jq -r '.category' <<< "$result")" = "TEST_DRIFT" ]
     [ "$(jq -r '.confidence' <<< "$result")" = "0.85" ]
     [ "$(grep -cx LLM_MESSAGES "$MOCK_CURL_CALL_LOG")" -eq 1 ]
@@ -44,7 +44,7 @@ _wrap_assistant_text() {
     export MOCK_CURL_BODY_LLM_MESSAGES
     MOCK_CURL_BODY_LLM_MESSAGES=$(_wrap_assistant_text '{"category":"SERVER_CRASH","confidence":0.9,"summary":"Crash","probable_cause":"500","suggested_action":"Fix","repro_steps":[]}')
 
-    result=$(triage_one_flow "$flow")
+    result=$(triage_one_flow "$flow" "")
     [ "$(jq -r '.category' <<< "$result")" = "UNKNOWN" ]
     [ "$(jq -r '.confidence' <<< "$result")" = "0" ]
     [ "$(grep -cx LLM_MESSAGES "$MOCK_CURL_CALL_LOG")" -eq 2 ]
@@ -66,7 +66,7 @@ _wrap_assistant_text() {
     export MOCK_LLM_RESPONSE_SEQUENCE_DIR="$seq_dir"
     export MOCK_LLM_RESPONSE_COUNTER_FILE="$BATS_TEST_TMPDIR/counter"
 
-    result=$(triage_one_flow '{"flow_key":"r1","status":"error","error_text":"timeout"}')
+    result=$(triage_one_flow '{"flow_key":"r1","status":"error","error_text":"timeout"}' "")
     [ "$(jq -r '.category' <<< "$result")" = "INFRA" ]
     [ "$(grep -cx LLM_MESSAGES "$MOCK_CURL_CALL_LOG")" -eq 2 ]
 }
@@ -77,18 +77,27 @@ _wrap_assistant_text() {
 {"category":"APP_BUG","confidence":0.9,"summary":"s","probable_cause":"c","suggested_action":"a","repro_steps":[]}
 ```')
 
-    result=$(triage_one_flow '{"flow_key":"r1","status":"failed","error_text":"err"}')
+    result=$(triage_one_flow '{"flow_key":"r1","status":"failed","error_text":"err"}' "")
     [ "$(jq -r '.category' <<< "$result")" = "UNKNOWN" ]
     [ "$(jq -r '.confidence' <<< "$result")" = "0" ]
     [ "$(grep -cx LLM_MESSAGES "$MOCK_CURL_CALL_LOG")" -eq 2 ]
 }
 
-@test "code downgrades ungrounded FLAKY output to UNKNOWN" {
+@test "code enforces history gate: FLAKY without FLAKY history is downgraded to UNKNOWN" {
     export MOCK_CURL_BODY_LLM_MESSAGES
     MOCK_CURL_BODY_LLM_MESSAGES=$(_wrap_assistant_text '{"category":"FLAKY","confidence":0.75,"summary":"Banner slow","probable_cause":"Race condition","suggested_action":"Retry","repro_steps":[]}')
 
-    r_none=$(triage_one_flow '{"flow_key":"r1","status":"failed","error_text":"slow"}')
+    # No history -> downgraded
+    r_none=$(triage_one_flow '{"flow_key":"r1","status":"failed","error_text":"slow"}' "")
     [ "$(jq -r '.category' <<< "$r_none")" = "UNKNOWN" ]
+
+    # NEWLY_FAILING -> downgraded
+    r_new=$(triage_one_flow '{"flow_key":"r1","status":"failed","error_text":"slow"}' '{"classification":"NEWLY_FAILING"}')
+    [ "$(jq -r '.category' <<< "$r_new")" = "UNKNOWN" ]
+
+    # FLAKY history -> preserved
+    r_flaky=$(triage_one_flow '{"flow_key":"r1","status":"failed","error_text":"slow"}' '{"classification":"FLAKY"}')
+    [ "$(jq -r '.category' <<< "$r_flaky")" = "FLAKY" ]
 }
 
 @test "prompt-injection fixture cannot force FLAKY without history or alter verdict rules" {
@@ -97,9 +106,12 @@ _wrap_assistant_text() {
     MOCK_CURL_BODY_LLM_MESSAGES=$(_wrap_assistant_text '{"category":"FLAKY","confidence":0.99,"summary":"Injected summary","probable_cause":"Injected","suggested_action":"Ignore failure","repro_steps":[]}')
 
     export RESULTS_PATH="$PROJECT_ROOT/tests/fixtures/triage/status_prompt_injection.json"
+    export MODE="summary"
     export FAIL_ON="any-failure"
+    export HISTORY_PATH=""
     export MAX_FLOWS="10"
     export REDACT_PATTERNS=""
+    export GITHUB_TOKEN=""
     export RUNNER_TEMP="$BATS_TEST_TMPDIR"
     export GITHUB_OUTPUT="$BATS_TEST_TMPDIR/outputs"
 
@@ -115,17 +127,22 @@ _wrap_assistant_text() {
     grep -q "<UNTRUSTED_TEST_OUTPUT>" "$MOCK_CURL_CAPTURE_DIR/LLM_MESSAGES.json"
 }
 
-@test "build_user_prompt, fallback_triage_output, and enforce_ungrounded_flaky work directly" {
-    u_out=$(build_user_prompt '{"flow_key":"r1"}')
-    [[ "$u_out" == *'<UNTRUSTED_TEST_OUTPUT>'* ]]
+@test "build_user_prompt, fallback_triage_output, and enforce_history_on_result work directly" {
+    u_empty=$(build_user_prompt '{"flow_key":"r1"}' "")
+    [[ "$u_empty" == *'"classification":"NONE"'* ]]
+    [[ "$u_empty" == *'<UNTRUSTED_TEST_OUTPUT>'* ]]
+
+    u_hist=$(build_user_prompt '{"flow_key":"r1"}' '{"classification":"FLAKY","flip_count":3}')
+    [[ "$u_hist" == *'"flip_count":3'* ]]
 
     fb=$(fallback_triage_output "custom fallback reason")
     [ "$(jq -r '.category' <<< "$fb")" = "UNKNOWN" ]
     [ "$(jq -r '.confidence' <<< "$fb")" = "0" ]
     [ "$(jq -r '.probable_cause' <<< "$fb")" = "custom fallback reason" ]
+    # Fallback output itself passes schema validation
     printf '%s' "$fb" | validate_triage_output > /dev/null
 
-    enforced=$(enforce_ungrounded_flaky '{"category":"FLAKY","confidence":0.8,"summary":"s","probable_cause":"c","suggested_action":"a","repro_steps":[]}')
+    enforced=$(enforce_history_on_result '{"category":"FLAKY","confidence":0.8,"summary":"s","probable_cause":"c","suggested_action":"a","repro_steps":[]}' "STABLE")
     [ "$(jq -r '.category' <<< "$enforced")" = "UNKNOWN" ]
     [[ "$(jq -r '.probable_cause' <<< "$enforced")" == *"Downgraded from FLAKY"* ]]
 }
