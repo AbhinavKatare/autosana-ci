@@ -1,0 +1,27 @@
+{
+  "is_complete": true,
+  "run_groups": [
+    {
+      "name": "Checkout",
+      "runs": [
+        {"id": "run-1", "name": "Login Flow", "status": "passed", "url": "https://app.autosana.ai/runs/run-1", "summary": ""},
+        {
+          "id": "run-2",
+          "name": "Pay With Card",
+          "status": "failed",
+          "url": "https://app.autosana.ai/runs/run-2",
+          "summary": "Expected the order total to read $42.00 after tapping Pay, but the screen showed $0.00 and no confirmation.",
+          "duration": 96,
+          "video_url": "https://app.autosana.ai/videos/run-2.mp4",
+          "steps": [
+            {"action": "Tap 'Add to cart'", "result": "Cart badge shows 1"},
+            {"action": "Tap 'Checkout'", "result": "Payment screen opens"},
+            {"action": "Tap 'Pay'", "result": "Total changed to $0.00 and the confirmation never appeared"}
+          ]
+        }
+      ],
+      "status": "failed"
+    }
+  ],
+  "summary": {"total_groups": 1, "passed_groups": 0, "total_flows": 2, "passed_flows": 1, "failed_flows": 1, "error_flows": 0, "terminated_flows": 0, "skipped_flows": 0, "failed_groups": 1}
+}

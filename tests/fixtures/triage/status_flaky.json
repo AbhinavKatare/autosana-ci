@@ -1,0 +1,25 @@
+{
+  "is_complete": true,
+  "run_groups": [
+    {
+      "name": "Onboarding",
+      "runs": [
+        {
+          "id": "run-1",
+          "name": "Welcome Banner",
+          "status": "failed",
+          "url": "https://app.autosana.ai/runs/run-1",
+          "summary": "Timed out after 10s waiting for the 'Welcome back' banner. The banner appeared a moment later in the final screenshot.",
+          "duration": 33,
+          "video_url": null,
+          "steps": [
+            {"action": "Launch app", "result": "Splash screen shown"},
+            {"action": "Wait for 'Welcome back' banner", "result": "Timed out after 10s"}
+          ]
+        }
+      ],
+      "status": "failed"
+    }
+  ],
+  "summary": {"total_groups": 1, "passed_groups": 0, "total_flows": 1, "passed_flows": 0, "failed_flows": 1, "error_flows": 0, "terminated_flows": 0, "skipped_flows": 0, "failed_groups": 1}
+}

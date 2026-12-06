@@ -6,7 +6,7 @@
 #   MOCK_CURL_BODY_<ENDPOINT>    - JSON body to return
 #
 # Endpoints: START_UPLOAD, CONFIRM_UPLOAD, UPLOAD_WEB, UPLOAD_FILE,
-#            RUN_FLOWS, POLL_STATUS
+#            RUN_FLOWS, POLL_STATUS, LLM_MESSAGES, GROQ_CHAT
 #
 #   MOCK_CURL_CALL_LOG                - file that gets one endpoint name per call
 #   MOCK_RUN_FLOWS_STATUS_SEQUENCE    - comma-separated RUN_FLOWS statuses, one per
@@ -19,6 +19,8 @@ URL=""
 DATA=""
 HAS_WRITE_OUT=false
 HEADER_FILE=""
+OUT_FILE=""
+REQ_HEADERS=""
 RESPONSE_HEADERS=""
 prev_arg=""
 
@@ -28,6 +30,8 @@ for arg in "$@"; do
         -d) DATA="$arg" ;;
         -w) HAS_WRITE_OUT=true ;;
         -D) HEADER_FILE="$arg" ;;
+        -o) OUT_FILE="$arg" ;;
+        -H) REQ_HEADERS="${REQ_HEADERS}${arg}"$'\n' ;;
     esac
     prev_arg="$arg"
     if [[ "$arg" == http* ]]; then
@@ -42,6 +46,8 @@ case "$URL" in
     */api/ci/upload-web-build*) ENDPOINT="UPLOAD_WEB" ;;
     */api/v1/flows/run*)        ENDPOINT="RUN_FLOWS" ;;
     */api/v1/runs/status*)      ENDPOINT="POLL_STATUS" ;;
+    */v1/messages*)             ENDPOINT="LLM_MESSAGES" ;;
+    */chat/completions*)        ENDPOINT="GROQ_CHAT" ;;
     *)
         if [ "$METHOD" = "PUT" ]; then
             ENDPOINT="UPLOAD_FILE"
@@ -54,10 +60,21 @@ esac
 if [ -n "${MOCK_CURL_CALL_LOG:-}" ]; then
     echo "$ENDPOINT" >> "$MOCK_CURL_CALL_LOG"
 fi
+if [ -n "${MOCK_CURL_URL_LOG:-}" ]; then
+    echo "$METHOD $URL" >> "$MOCK_CURL_URL_LOG"
+fi
 
 if [ -n "${MOCK_CURL_CAPTURE_DIR:-}" ] && [ -n "$DATA" ]; then
     mkdir -p "$MOCK_CURL_CAPTURE_DIR"
     printf '%s' "$DATA" > "$MOCK_CURL_CAPTURE_DIR/$ENDPOINT.json"
+    if [ -n "$REQ_HEADERS" ]; then
+        printf '%s' "$REQ_HEADERS" > "$MOCK_CURL_CAPTURE_DIR/$ENDPOINT.headers"
+    fi
+fi
+
+exit_var="MOCK_CURL_EXIT_${ENDPOINT}"
+if [ -n "${!exit_var:-}" ] && [ "${!exit_var}" != "0" ]; then
+    exit "${!exit_var}"
 fi
 
 # Check for per-endpoint overrides
@@ -78,6 +95,38 @@ if [ "$ENDPOINT" = "RUN_FLOWS" ] && [ -n "${MOCK_RUN_FLOWS_STATUS_SEQUENCE:-}" ]
         error_code="${MOCK_RUN_FLOWS_404_ERROR_CODE-build_not_found}"
         [ -n "$error_code" ] && RESPONSE_HEADERS="X-Autosana-Error: $error_code"
     fi
+fi
+
+if [ "$ENDPOINT" = "LLM_MESSAGES" ] && [ -n "${MOCK_LLM_STATUS_SEQUENCE:-}" ]; then
+    IFS=',' read -ra llm_statuses <<< "$MOCK_LLM_STATUS_SEQUENCE"
+    llm_count=1
+    if [ -n "${MOCK_CURL_CALL_LOG:-}" ] && [ -f "$MOCK_CURL_CALL_LOG" ]; then
+        llm_count=$(grep -cx LLM_MESSAGES "$MOCK_CURL_CALL_LOG" || echo 1)
+    fi
+    llm_idx=$((llm_count - 1))
+    [ "$llm_idx" -ge "${#llm_statuses[@]}" ] && llm_idx=$((${#llm_statuses[@]} - 1))
+    STATUS="${llm_statuses[$llm_idx]}"
+    if [ "$STATUS" != "200" ] && [ -z "$BODY" ]; then
+        BODY='{"type":"error","error":{"type":"api_error","message":"transient error"}}'
+    fi
+fi
+
+if [ "$ENDPOINT" = "GROQ_CHAT" ] && [ -n "${MOCK_GROQ_STATUS_SEQUENCE:-}" ]; then
+    IFS=',' read -ra groq_statuses <<< "$MOCK_GROQ_STATUS_SEQUENCE"
+    groq_count=1
+    if [ -n "${MOCK_CURL_CALL_LOG:-}" ] && [ -f "$MOCK_CURL_CALL_LOG" ]; then
+        groq_count=$(grep -cx GROQ_CHAT "$MOCK_CURL_CALL_LOG" || echo 1)
+    fi
+    groq_idx=$((groq_count - 1))
+    [ "$groq_idx" -ge "${#groq_statuses[@]}" ] && groq_idx=$((${#groq_statuses[@]} - 1))
+    STATUS="${groq_statuses[$groq_idx]}"
+    if [ "$STATUS" != "200" ] && [ -z "$BODY" ]; then
+        BODY='{"error":{"type":"rate_limit_error","message":"Rate limit reached"}}'
+    fi
+fi
+
+if [ "$ENDPOINT" = "GROQ_CHAT" ] && [ "$STATUS" = "429" ] && [ -n "${MOCK_GROQ_RETRY_AFTER:-}" ]; then
+    RESPONSE_HEADERS="retry-after: $MOCK_GROQ_RETRY_AFTER"
 fi
 
 # Default responses per endpoint
@@ -116,6 +165,40 @@ if [ -z "$BODY" ]; then
                 BODY='{"is_complete":true,"run_groups":[],"summary":{"total_groups":1,"passed_groups":1,"total_flows":2,"passed_flows":2,"failed_flows":0,"error_flows":0,"terminated_flows":0,"skipped_flows":0}}'
             fi
             ;;
+        LLM_MESSAGES)
+            if [ -n "${MOCK_LLM_RESPONSE_SEQUENCE_DIR:-}" ]; then
+                count=0
+                if [ -f "$MOCK_LLM_RESPONSE_COUNTER_FILE" ]; then
+                    count=$(cat "$MOCK_LLM_RESPONSE_COUNTER_FILE")
+                fi
+                count=$((count + 1))
+                printf '%s' "$count" > "$MOCK_LLM_RESPONSE_COUNTER_FILE"
+                sequence_file="$MOCK_LLM_RESPONSE_SEQUENCE_DIR/$count.json"
+                if [ -f "$sequence_file" ]; then
+                    BODY=$(cat "$sequence_file")
+                fi
+            fi
+            if [ -z "$BODY" ]; then
+                BODY='{"id":"msg_mock","type":"message","role":"assistant","content":[{"type":"text","text":"{\"category\":\"APP_BUG\",\"confidence\":0.9,\"summary\":\"Order total showed 0.00 USD\",\"probable_cause\":\"Checkout calculation bug\",\"suggested_action\":\"Inspect payment total state\",\"repro_steps\":[\"Add item\",\"Tap Pay\"]}"}],"usage":{"input_tokens":120,"output_tokens":45}}'
+            fi
+            ;;
+        GROQ_CHAT)
+            if [ -n "${MOCK_GROQ_RESPONSE_SEQUENCE_DIR:-}" ]; then
+                count=0
+                if [ -f "$MOCK_GROQ_RESPONSE_COUNTER_FILE" ]; then
+                    count=$(cat "$MOCK_GROQ_RESPONSE_COUNTER_FILE")
+                fi
+                count=$((count + 1))
+                printf '%s' "$count" > "$MOCK_GROQ_RESPONSE_COUNTER_FILE"
+                sequence_file="$MOCK_GROQ_RESPONSE_SEQUENCE_DIR/$count.json"
+                if [ -f "$sequence_file" ]; then
+                    BODY=$(cat "$sequence_file")
+                fi
+            fi
+            if [ -z "$BODY" ]; then
+                BODY='{"id":"chatcmpl-mock","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"{\"category\":\"APP_BUG\",\"confidence\":0.9,\"summary\":\"Order total showed 0.00 USD\",\"probable_cause\":\"Checkout calculation bug\",\"suggested_action\":\"Inspect payment total state\",\"repro_steps\":[\"Add item\",\"Tap Pay\"]}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":110,"completion_tokens":40,"total_tokens":150}}'
+            fi
+            ;;
         *)
             BODY='{"error":"unknown endpoint"}'
             STATUS="404"
@@ -128,7 +211,11 @@ if [ -n "$HEADER_FILE" ]; then
 fi
 
 # Output response
-echo "$BODY"
+if [ -n "$OUT_FILE" ]; then
+    printf '%s\n' "$BODY" > "$OUT_FILE"
+else
+    echo "$BODY"
+fi
 
 # Only append -w metadata when -w was passed by the caller
 if [ "$HAS_WRITE_OUT" = true ]; then

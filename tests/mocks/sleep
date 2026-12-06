@@ -1,3 +1,6 @@
 #!/usr/bin/env bash
-# no-op: skip all sleeps during tests
+# no-op: skip all sleeps during tests (optionally record requested duration)
+if [ -n "${MOCK_SLEEP_LOG:-}" ]; then
+    printf '%s\n' "$1" >> "$MOCK_SLEEP_LOG"
+fi
 exit 0

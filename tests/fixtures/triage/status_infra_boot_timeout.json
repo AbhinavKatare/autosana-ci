@@ -1,0 +1,21 @@
+{
+  "is_complete": true,
+  "run_groups": [
+    {
+      "name": "Smoke Tests",
+      "runs": [
+        {
+          "id": "run-1",
+          "name": "Login Flow",
+          "status": "error",
+          "url": "https://app.autosana.ai/runs/run-1",
+          "summary": "Device boot timeout: the emulator did not become ready within 300s. The flow never started.",
+          "duration": 312,
+          "steps": []
+        }
+      ],
+      "status": "error"
+    }
+  ],
+  "summary": {"total_groups": 1, "passed_groups": 0, "total_flows": 1, "passed_flows": 0, "failed_flows": 0, "error_flows": 1, "terminated_flows": 0, "skipped_flows": 0, "failed_groups": 1}
+}

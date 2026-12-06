@@ -1,0 +1,54 @@
+{
+  "is_complete": true,
+  "run_groups": [
+    {
+      "name": "Smoke Tests",
+      "runs": [
+        {"id": "run-1", "name": "Login Flow", "status": "passed", "url": "https://app.autosana.ai/runs/run-1", "summary": ""},
+        {
+          "id": "run-2",
+          "name": "Search Flow",
+          "status": "error",
+          "url": "https://app.autosana.ai/runs/run-2",
+          "summary": "Device boot timeout: the emulator did not become ready within 300s.",
+          "duration": 310
+        },
+        {
+          "id": "run-3",
+          "name": "Checkout Flow",
+          "status": "failed",
+          "url": "https://app.autosana.ai/runs/run-3",
+          "summary": "Expected the order total to read $42.00 but it read $0.00.",
+          "duration": 88,
+          "video_url": "https://app.autosana.ai/videos/run-3.mp4",
+          "steps": [
+            {"action": "Tap 'Pay'", "result": "Total changed to $0.00"}
+          ]
+        },
+        {"id": "run-4", "name": "Profile Flow", "status": "terminated", "url": "https://app.autosana.ai/runs/run-4", "summary": "Run cancelled by the user."},
+        {"id": "run-5", "name": "iOS-only Flow", "status": "skipped", "url": "https://app.autosana.ai/runs/run-5", "summary": ""}
+      ],
+      "status": "failed"
+    },
+    {
+      "name": "Settings",
+      "runs": [
+        {
+          "id": "run-6",
+          "name": "Change Language",
+          "status": "failed",
+          "url": "https://app.autosana.ai/runs/run-6",
+          "summary": "Could not find the 'Language' row in Settings.",
+          "duration": 45,
+          "steps": [
+            {"action": "Open Settings", "result": "Settings list shown"},
+            {"action": "Tap 'Language'", "result": "No element with that label was found"}
+          ]
+        },
+        {"id": "run-7", "name": "Change Theme", "status": "passed", "url": "https://app.autosana.ai/runs/run-7", "summary": ""}
+      ],
+      "status": "failed"
+    }
+  ],
+  "summary": {"total_groups": 2, "passed_groups": 0, "total_flows": 6, "passed_flows": 2, "failed_flows": 2, "error_flows": 1, "terminated_flows": 1, "skipped_flows": 1, "failed_groups": 2}
+}

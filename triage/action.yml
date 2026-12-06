@@ -1,0 +1,53 @@
+name: "Autosana Triage"
+description: "Triage failed Autosana flows from a saved status response. Redacts flow text before it is sent to an LLM."
+inputs:
+  results-path:
+    description: "Path to the JSON file with the final Autosana status response, such as the results-path output of the Autosana CI Upload action."
+    required: true
+  llm-api-key:
+    description: "API key for the chosen llm-provider (for example secrets.GROQ_API_KEY when llm-provider is groq, or secrets.ANTHROPIC_API_KEY when anthropic [mock-tested only; not live-verified]). Masked in logs."
+    required: true
+  llm-model:
+    description: "Model name to use (required; no hardcoded default)."
+    required: true
+  llm-provider:
+    description: "LLM provider: anthropic (default; mock-tested only, not live-verified) or groq."
+    required: false
+    default: "anthropic"
+  fail-on:
+    description: "When to fail the step: none (default), app-bug, or any-failure."
+    required: false
+    default: "none"
+  max-flows:
+    description: "Whole number from 1 to 100. At most this many failed flows are triaged, failed ones first (default: 10)."
+    required: false
+    default: "10"
+  redact-patterns:
+    description: "Optional extra regular expressions to redact from flow text, one per line, in addition to the built-in secret patterns."
+    required: false
+outputs:
+  verdict:
+    description: "Run-level triage verdict: NO_FAILURES, NEEDS_ATTENTION, LIKELY_NOISE, or REVIEW."
+    value: ${{ steps.run.outputs.verdict }}
+  triage-json-path:
+    description: "Path to the triage JSON file. Empty when there were no failed flows."
+    value: ${{ steps.run.outputs.triage-json-path }}
+  app-bug-count:
+    description: "Number of failed flows classified as app bugs."
+    value: ${{ steps.run.outputs.app-bug-count }}
+runs:
+  using: "composite"
+  steps:
+    - run: chmod +x ${{ github.action_path }}/triage.sh
+      shell: bash
+    - id: run
+      run: ${{ github.action_path }}/triage.sh
+      shell: bash
+      env:
+        RESULTS_PATH: ${{ inputs.results-path }}
+        LLM_API_KEY: ${{ inputs.llm-api-key }}
+        LLM_MODEL: ${{ inputs.llm-model }}
+        LLM_PROVIDER: ${{ inputs.llm-provider }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        MAX_FLOWS: ${{ inputs.max-flows }}
+        REDACT_PATTERNS: ${{ inputs.redact-patterns }}
