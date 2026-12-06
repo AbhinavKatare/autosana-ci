@@ -10,9 +10,11 @@ setup() {
     export LLM_API_KEY="test-llm-key-9f8e7d6c"
     export LLM_MODEL="test-model"
     export LLM_PROVIDER="anthropic"
+    export MODE="summary"
     export FAIL_ON="none"
     export MAX_FLOWS="10"
     export REDACT_PATTERNS=""
+    export GITHUB_TOKEN=""
     export RUNNER_TEMP="$BATS_TEST_TMPDIR"
     export GITHUB_OUTPUT="$BATS_TEST_TMPDIR/outputs"
     unset TRIAGE_MAX_ERROR_CHARS TRIAGE_MAX_STEP_CHARS TRIAGE_LAST_STEPS
@@ -68,6 +70,14 @@ setup() {
     done
 }
 
+@test "unknown mode is rejected with the allowed values" {
+    export MODE="email"
+    run bash "$TRIAGE"
+    assert_failure 1
+    assert_output --partial "Unsupported 'mode' value: 'email'"
+    assert_output --partial "Allowed: summary (default), pr-comment, both"
+}
+
 @test "unknown fail-on is rejected with the allowed values" {
     export FAIL_ON="always"
     run bash "$TRIAGE"
@@ -77,13 +87,35 @@ setup() {
 }
 
 @test "enum values are case-insensitive and trimmed" {
-    export FAIL_ON="NONE" LLM_PROVIDER="Anthropic"
+    export MODE=" Summary " FAIL_ON="NONE" LLM_PROVIDER="Anthropic"
     run bash "$TRIAGE"
     assert_success
 }
 
 @test "empty enum inputs fall back to their defaults" {
-    export FAIL_ON="" LLM_PROVIDER="" MAX_FLOWS=""
+    export MODE="" FAIL_ON="" LLM_PROVIDER="" MAX_FLOWS=""
+    run bash "$TRIAGE"
+    assert_success
+}
+
+@test "pr-comment and both require a github-token" {
+    export MODE="pr-comment"
+    run bash "$TRIAGE"
+    assert_failure 1
+    assert_output --partial "'github-token' is required when 'mode' is 'pr-comment'"
+
+    export MODE="both"
+    run bash "$TRIAGE"
+    assert_failure 1
+    assert_output --partial "'github-token' is required when 'mode' is 'both'"
+}
+
+@test "pr-comment and both accept a github-token" {
+    export GITHUB_TOKEN="ghs_test_token_value_000000000000"
+    export MODE="pr-comment"
+    run bash "$TRIAGE"
+    assert_success
+    export MODE="both"
     run bash "$TRIAGE"
     assert_success
 }
@@ -148,11 +180,14 @@ setup() {
 
 # --- Masking and logging ---
 
-@test "the API key is masked and never printed otherwise" {
+@test "the API key and token are masked and never printed otherwise" {
+    export GITHUB_TOKEN="ghs_test_token_value_000000000000" MODE="both"
     run bash "$TRIAGE"
     assert_success
     assert_line "::add-mask::$LLM_API_KEY"
+    assert_line "::add-mask::$GITHUB_TOKEN"
     [ "$(grep -c -F "$LLM_API_KEY" <<< "$output")" -eq 1 ]
+    [ "$(grep -c -F "$GITHUB_TOKEN" <<< "$output")" -eq 1 ]
 }
 
 @test "the key is masked even when validation then fails" {

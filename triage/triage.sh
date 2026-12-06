@@ -22,6 +22,9 @@ echo ""
 if [ -n "${LLM_API_KEY:-}" ]; then
   echo "::add-mask::$LLM_API_KEY"
 fi
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+  echo "::add-mask::$GITHUB_TOKEN"
+fi
 
 # Lower-case and trim an enum-style input.
 _lower() {
@@ -53,6 +56,17 @@ case "$LLM_PROVIDER_LOWER" in
     ;;
 esac
 
+MODE_LOWER=$(_lower "${MODE:-summary}")
+case "$MODE_LOWER" in
+  summary|pr-comment|both)
+    ;;
+  *)
+    echo "❌ ERROR: Unsupported 'mode' value: '$MODE'"
+    echo "   Allowed: summary (default), pr-comment, both"
+    exit 1
+    ;;
+esac
+
 FAIL_ON_LOWER=$(_lower "${FAIL_ON:-none}")
 case "$FAIL_ON_LOWER" in
   none|app-bug|any-failure)
@@ -63,6 +77,11 @@ case "$FAIL_ON_LOWER" in
     exit 1
     ;;
 esac
+
+if [ "$MODE_LOWER" != "summary" ] && [ -z "${GITHUB_TOKEN:-}" ]; then
+  echo "❌ ERROR: 'github-token' is required when 'mode' is '$MODE_LOWER'."
+  exit 1
+fi
 
 MAX_FLOWS_VALUE=$(printf '%s' "${MAX_FLOWS:-10}" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
 if [[ ! "$MAX_FLOWS_VALUE" =~ ^([1-9][0-9]?|100)$ ]]; then
@@ -161,6 +180,9 @@ jq -n \
 
 REPORT_MARKDOWN=$(render_triage_markdown < "$TRIAGE_JSON_PATH")
 write_step_summary "$REPORT_MARKDOWN"
+if [ "$MODE_LOWER" = "pr-comment" ] || [ "$MODE_LOWER" = "both" ]; then
+  upsert_pr_comment "$REPORT_MARKDOWN"
+fi
 
 echo "✅ Triage complete: verdict=$VERDICT (app-bug-count=$APP_BUG_COUNT)"
 set_outputs "$VERDICT" "$TRIAGE_JSON_PATH" "$APP_BUG_COUNT"

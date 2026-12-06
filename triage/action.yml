@@ -14,6 +14,10 @@ inputs:
     description: "LLM provider: anthropic (default; mock-tested only, not live-verified) or groq."
     required: false
     default: "anthropic"
+  mode:
+    description: "Where to report: summary (job summary), pr-comment, or both (default: summary). pr-comment and both need github-token."
+    required: false
+    default: "summary"
   fail-on:
     description: "When to fail the step: none (default), app-bug, or any-failure."
     required: false
@@ -24,6 +28,9 @@ inputs:
     default: "10"
   redact-patterns:
     description: "Optional extra regular expressions to redact from flow text, one per line, in addition to the built-in secret patterns."
+    required: false
+  github-token:
+    description: "Token used to post pull request comments. Required when mode is pr-comment or both."
     required: false
 outputs:
   verdict:
@@ -48,6 +55,8 @@ runs:
         LLM_API_KEY: ${{ inputs.llm-api-key }}
         LLM_MODEL: ${{ inputs.llm-model }}
         LLM_PROVIDER: ${{ inputs.llm-provider }}
+        MODE: ${{ inputs.mode }}
         FAIL_ON: ${{ inputs.fail-on }}
         MAX_FLOWS: ${{ inputs.max-flows }}
         REDACT_PATTERNS: ${{ inputs.redact-patterns }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}

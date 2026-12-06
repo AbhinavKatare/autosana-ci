@@ -6,7 +6,8 @@
 #   MOCK_CURL_BODY_<ENDPOINT>    - JSON body to return
 #
 # Endpoints: START_UPLOAD, CONFIRM_UPLOAD, UPLOAD_WEB, UPLOAD_FILE,
-#            RUN_FLOWS, POLL_STATUS, LLM_MESSAGES, GROQ_CHAT
+#            RUN_FLOWS, POLL_STATUS, LLM_MESSAGES, GROQ_CHAT,
+#            GH_COMMENTS_LIST, GH_COMMENTS_CREATE, GH_COMMENTS_UPDATE
 #
 #   MOCK_CURL_CALL_LOG                - file that gets one endpoint name per call
 #   MOCK_RUN_FLOWS_STATUS_SEQUENCE    - comma-separated RUN_FLOWS statuses, one per
@@ -48,6 +49,14 @@ case "$URL" in
     */api/v1/runs/status*)      ENDPOINT="POLL_STATUS" ;;
     */v1/messages*)             ENDPOINT="LLM_MESSAGES" ;;
     */chat/completions*)        ENDPOINT="GROQ_CHAT" ;;
+    */repos/*/issues/comments/*) ENDPOINT="GH_COMMENTS_UPDATE" ;;
+    */repos/*/issues/*/comments*)
+        if [ "$METHOD" = "POST" ]; then
+            ENDPOINT="GH_COMMENTS_CREATE"
+        else
+            ENDPOINT="GH_COMMENTS_LIST"
+        fi
+        ;;
     *)
         if [ "$METHOD" = "PUT" ]; then
             ENDPOINT="UPLOAD_FILE"
@@ -198,6 +207,12 @@ if [ -z "$BODY" ]; then
             if [ -z "$BODY" ]; then
                 BODY='{"id":"chatcmpl-mock","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"{\"category\":\"APP_BUG\",\"confidence\":0.9,\"summary\":\"Order total showed 0.00 USD\",\"probable_cause\":\"Checkout calculation bug\",\"suggested_action\":\"Inspect payment total state\",\"repro_steps\":[\"Add item\",\"Tap Pay\"]}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":110,"completion_tokens":40,"total_tokens":150}}'
             fi
+            ;;
+        GH_COMMENTS_LIST)
+            BODY='[]'
+            ;;
+        GH_COMMENTS_CREATE|GH_COMMENTS_UPDATE)
+            BODY='{"id":9001}'
             ;;
         *)
             BODY='{"error":"unknown endpoint"}'

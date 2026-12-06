@@ -413,17 +413,17 @@ The counts and `results-path` are empty unless `wait` is `true` and the run comp
 
 ## AI Failure Triage (opt-in sub-action)
 
-When `wait: true`, you can pass `results-path` into `autosana/autosana-ci/triage` to classify failed flows (`APP_BUG`, `TEST_DRIFT`, `FLAKY`, `INFRA`, `AGENT_NAV_ERROR`, `UNKNOWN`) and write a Markdown summary to `GITHUB_STEP_SUMMARY`. Triage uses any per-flow detail the status response contains, and the summary otherwise. Redacted failed flow text is sent opt-in to your configured LLM provider (`groq`, or `anthropic` [mock-tested only; not live-verified]). See [`triage/README.md`](triage/README.md) for the full inputs/outputs tables and limitations.
+When `wait: true`, you can pass `results-path` into `autosana/autosana-ci/triage` to classify failed flows (`APP_BUG`, `TEST_DRIFT`, `FLAKY`, `INFRA`, `AGENT_NAV_ERROR`, `UNKNOWN`), write a Markdown summary to `GITHUB_STEP_SUMMARY`, and optionally upsert one PR comment (`<!-- autosana-triage -->`, requires `pull-requests: write`; read-only fork tokens degrade to the summary). Triage uses any per-flow detail the status response contains, and the summary otherwise. Redacted failed flow text is sent opt-in to your configured LLM provider (`groq`, or `anthropic` [mock-tested only; not live-verified]). See [`triage/README.md`](triage/README.md) for the full inputs/outputs tables and limitations.
 
 ```yaml
-permissions: { contents: read }
+permissions: { contents: read, pull-requests: write }
 steps:
   - id: autosana
     uses: autosana/autosana-ci@main
     with: { api-key: "${{ secrets.AUTOSANA_KEY }}", platform: android, bundle-id: com.example.app, build-path: app.apk, labels: smoke, wait: true }
   - if: always() && steps.autosana.outputs.results-path != ''
     uses: autosana/autosana-ci/triage@main
-    with: { results-path: "${{ steps.autosana.outputs.results-path }}", llm-provider: groq, llm-api-key: "${{ secrets.GROQ_API_KEY }}", llm-model: "${{ vars.TRIAGE_LLM_MODEL }}" }
+    with: { results-path: "${{ steps.autosana.outputs.results-path }}", mode: both, github-token: "${{ secrets.GITHUB_TOKEN }}", llm-provider: groq, llm-api-key: "${{ secrets.GROQ_API_KEY }}", llm-model: "${{ vars.TRIAGE_LLM_MODEL }}" }
 ```
 
 ## Example with optional inputs
