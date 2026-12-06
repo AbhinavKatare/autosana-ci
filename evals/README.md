@@ -1,6 +1,14 @@
-# Autosana Triage Evals
+# Autosana Triage Regression Evals
 
-`evals/` evaluates `triage/triage.sh` across **20 labeled simulated fixture cases** (`evals/cases.json`) spanning all 6 categories (`APP_BUG`, `TEST_DRIFT`, `FLAKY`, `INFRA`, `AGENT_NAV_ERROR`, `UNKNOWN`), including prompt-injection strings and `FLAKY` cases both with and without seeded supporting history (`anthropic` support is mock-tested only; not live-verified).
+`evals/` runs `triage/triage.sh` across **20 hand-written, simulated cases** (`evals/cases.json`) created by the project author. This is a regression check on author-written cases, **not** an accuracy claim on real Autosana failures (`anthropic` support is mock-tested only; not live-verified).
+
+Case counts by category (`20` total):
+- `APP_BUG`: 5
+- `TEST_DRIFT`: 4
+- `FLAKY`: 3 (with seeded `prior_history`)
+- `INFRA`: 4
+- `AGENT_NAV_ERROR`: 2
+- `UNKNOWN`: 2
 
 It is **never run on push or pull_request CI**. Trigger it manually via `.github/workflows/triage-evals.yml` (`workflow_dispatch` with `GROQ_API_KEY` or `TRIAGE_LLM_API_KEY`) or locally:
 
@@ -15,7 +23,7 @@ bash evals/run.sh
 
 Optional pricing env vars for cost estimation: `EVAL_INPUT_COST_PER_MTOK` and `EVAL_OUTPUT_COST_PER_MTOK` (both default to `0`).
 
-The script writes a paste-ready Markdown report to `evals/latest-results.md` (and `$GITHUB_STEP_SUMMARY` in GitHub Actions) containing overall accuracy, token usage/cost, per-category accuracy, a 6x6 confusion matrix, and per-case results.
+The script writes a Markdown report to `evals/latest-results.md` (and `$GITHUB_STEP_SUMMARY` in GitHub Actions) containing overall pass rate, token usage/cost, per-category breakdown, a 6x6 confusion matrix, and per-case results.
 
 ## PR Results Template
 
